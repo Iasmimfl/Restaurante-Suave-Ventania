@@ -14,7 +14,22 @@ function db(): PDO
     $pdo = new PDO('sqlite:' . database_path());
     $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
     $pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
-    $pdo->exec('PRAGMA foreign_keys = ON');
+    $pdo->exec('PRAGMA foreign_keys = ON;');
+
+    // Verifica se a coluna forma_pagamento já existe
+    $colunas = $pdo->query("PRAGMA table_info(pedido);")->fetchAll();
+    $existe = false;
+    foreach ($colunas as $col) {
+        if ($col['name'] === 'forma_pagamento') {
+            $existe = true;
+            break;
+        }
+    }
+
+    // Se não existir, adiciona automaticamente no banco SQLite
+    if (!$existe) {
+        $pdo->exec("ALTER TABLE pedido ADD COLUMN forma_pagamento TEXT DEFAULT NULL;");
+    }
 
     return $pdo;
 }
@@ -40,4 +55,3 @@ function execute_sql(string $sql, array $params = []): int
     $stmt->execute($params);
     return $stmt->rowCount();
 }
-

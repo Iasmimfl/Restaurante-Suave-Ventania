@@ -1,4 +1,4 @@
-const API = 'api.php';
+const API = '../backend/api.php';
 
 const money = value => Number(value || 0).toLocaleString('pt-BR', {
     style: 'currency',
@@ -7,13 +7,26 @@ const money = value => Number(value || 0).toLocaleString('pt-BR', {
 
 async function api(action, data = null, query = {}) {
     const params = new URLSearchParams({ action, ...query });
-    const options = data === null ? {} : {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data)
+    
+    const options = {
+        method: data === null ? 'GET' : 'POST',
+        headers: {}
     };
+
+    if (data !== null) {
+        // Se os dados já forem um FormData bruto, envia direto (necessário para uploads/arquivos)
+        if (data instanceof FormData) {
+            options.body = data;
+        } else {
+            // Se for um objeto comum, transforma em JSON
+            options.headers['Content-Type'] = 'application/json';
+            options.body = JSON.stringify(data);
+        }
+    }
+
     const response = await fetch(`${API}?${params}`, options);
     const payload = await response.json();
+    
     if (!payload.ok) {
         throw new Error(payload.message || 'Erro na operação.');
     }
@@ -22,24 +35,15 @@ async function api(action, data = null, query = {}) {
 
 function toast(message, type = 'ok') {
     const el = document.querySelector('#toast');
+    if (!el) return;
+    
     el.textContent = message;
     el.className = `toast show ${type === 'error' ? 'error' : ''}`;
     window.setTimeout(() => el.className = 'toast', 3200);
 }
 
 function formData(form) {
-    return Object.fromEntries(new FormData(form).entries());
-}
-
-function activateTabs() {
-    document.querySelectorAll('.tab').forEach(button => {
-        button.addEventListener('click', () => {
-            document.querySelectorAll('.tab').forEach(tab => tab.classList.remove('active'));
-            document.querySelectorAll('.panel').forEach(panel => panel.classList.remove('active'));
-            button.classList.add('active');
-            document.querySelector(`#${button.dataset.target}`).classList.add('active');
-        });
-    });
+    return new FormData(form);
 }
 
 function statusBadge(status) {
@@ -69,5 +73,3 @@ function escapeHtml(value) {
         "'": '&#039;'
     }[char]));
 }
-
-activateTabs();

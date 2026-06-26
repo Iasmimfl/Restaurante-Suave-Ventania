@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../backend/auth.php';
 require_once __DIR__ . '/../backend/config.php';
+
 require_role('funcionario');
 $user = get_user();
 ?>
@@ -9,43 +10,91 @@ $user = get_user();
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Funcionário - <?= APP_NAME ?></title>
-    <link rel="stylesheet" href="assets/css/styles.css">
+    <title>Atendimento - <?= APP_NAME ?></title>
+    <link rel="stylesheet" href="assets/css/funcionario.css">
 </head>
 <body data-page="staff" data-staff-id="<?= htmlspecialchars($user['id'] ?? '') ?>">
-    <aside class="sidebar">
-        <h1>Restaurante</h1>
-        <div style="padding:10px;font-size:12px;color:#666;border-bottom:1px solid #ddd;margin-bottom:10px;">
-            <strong>Funcionário</strong><br>
-            <?= htmlspecialchars($user['username']) ?>
+
+    <header class="top-navbar">
+        <div class="brand-logo-area">
+            <img src="../Imagens/logo.jpg" alt="Logo Restaurante">
+            <h1>Atendimento</h1>
         </div>
-        <a href="funcionario.php" class="active">Atendimento</a>
-        <a href="logout.php" style="margin-top:auto;color:#f44;border-top:1px solid #ddd;padding-top:10px;">Sair</a>
-    </aside>
-    <main class="layout">
-        <header class="topbar">
-            <div>
-                <p>Atendimento</p>
-                <h2>Pedidos, mesas, estoque e clientes</h2>
-            </div>
-            <button id="refresh">Atualizar</button>
-        </header>
 
-        <nav class="tabs">
-            <button class="tab active" data-target="new-order">Novo pedido</button>
-            <button class="tab" data-target="tables">Mesas</button>
-            <button class="tab" data-target="stock">Estoque</button>
-            <button class="tab" data-target="clients">Clientes</button>
+        <nav class="nav-links">
+            <a href="#" class="tab active" data-target="new-order">Novo Pedido</a>
+            <a href="#" class="tab" data-target="tables">Mesas</a>
+            <a href="#" class="tab" data-target="stock">Estoque</a>
+            <a href="#" class="tab" data-target="clients">Clientes</a>
+            <a href="logout.php" class="logout-btn">Sair</a>
         </nav>
+    </header>
 
-        <section id="new-order" class="panel active"></section>
-        <section id="tables" class="panel"></section>
-        <section id="stock" class="panel"></section>
-        <section id="clients" class="panel"></section>
+    <main class="layout">
+        <div class="topbar">
+            <div class="title-container">
+                <h2>Painel de Atendimento</h2>
+                <p>Gerenciamento de pedidos e mesas em tempo real</p>
+            </div>
+        </div>
+
+        <section id="new-order" class="tab-panel active">
+            <div class="empty-state">
+                <p>Carregando gerenciador de pedidos...</p>
+            </div>
+        </section>
+
+        <section id="tables" class="tab-panel">
+            <div class="empty-state">
+                <p>Carregando mapa de mesas...</p>
+            </div>
+        </section>
+
+        <section id="stock" class="tab-panel">
+            <div class="empty-state">
+                <p>Carregando dados do estoque...</p>
+            </div>
+        </section>
+
+        <section id="clients" class="tab-panel">
+            <div class="empty-state">
+                <p>Carregando lista de clientes...</p>
+            </div>
+        </section>
     </main>
+
+    <div id="payment-modal" class="modal-backdrop" style="display: none;">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3>💰 Confirmar Pagamento</h3>
+                <button type="button" class="close-modal-btn" onclick="closePaymentModal()">✕</button>
+            </div>
+            <div class="modal-body">
+                <div class="payment-total-box">
+                    <span>Total a Pagar:</span>
+                    <strong id="modal-total-value">R$ 0,00</strong>
+                </div>
+                
+                <div style="margin-top: 20px;">
+                    <label for="payment-method" style="display:block; margin-bottom:8px; font-weight:600;">Forma de Pagamento</label>
+                    <select id="payment-method">
+                        <option value="dinheiro">Dinheiro</option>
+                        <option value="cartao_credito">Cartão de Crédito</option>
+                        <option value="cartao_debito">Cartão de Débito</option>
+                        <option value="pix">Pix</option>
+                    </select>
+                </div>
+            </div>
+            <div class="modal-footer" style="display:flex; gap:10px; margin-top:24px;">
+                <button type="button" class="warning" style="flex:1;" onclick="processPaymentSubmit()">✓ Confirmar Pagamento</button>
+                <button type="button" class="secondary" style="background:#64748b;" onclick="closePaymentModal()">Cancelar</button>
+            </div>
+        </div>
+    </div>
+
     <div id="toast" class="toast"></div>
+
     <script src="assets/js/app.js"></script>
     <script src="assets/js/funcionario.js"></script>
 </body>
 </html>
-

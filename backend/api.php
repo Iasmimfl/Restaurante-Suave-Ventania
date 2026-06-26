@@ -47,6 +47,10 @@ function route(string $method, string $action, array $input): mixed
         'employees' => list_employees(),
         'save_employee' => save_employee($input),
         'delete_employee' => delete_row('funcionario', 'id_funcionario', (int)$input['id_funcionario']),
+        'expenses' => list_expenses(),
+        'save_expense' => save_expense($input),
+        'delete_expense' => delete_row('despesa', 'id_despesa', (int)$input['id_despesa']),
+        'finance' => finance($_GET['from'] ?? null, $_GET['to'] ?? null),
         'reports' => reports($_GET['from'] ?? null, $_GET['to'] ?? null),
         default => throw new RuntimeException('Ação inválida.'),
     };
@@ -60,11 +64,32 @@ function dashboard(): array
             (SELECT COUNT(*) FROM cliente) AS total_clientes,
             (SELECT COUNT(*) FROM funcionario) AS total_funcionarios,
             (SELECT COUNT(*) FROM mesa) AS total_mesas,
+            -- Faturamento realizado: apenas pedidos efetivamente pagos
             COALESCE((SELECT SUM(ip.quantidade * p.preco_prato)
-                FROM item_pedido ip JOIN prato p ON p.id_prato = ip.id_prato), 0) AS faturamento,
-            COALESCE((SELECT SUM(valor) FROM despesa), 0) AS despesas
+                FROM item_pedido ip
+                JOIN prato p ON p.id_prato = ip.id_prato
+                JOIN pedido pe ON pe.id_pedido = ip.id_pedido
+                WHERE pe.status = 'pago'), 0) AS faturamento,
+            -- A receber: pedidos em aberto que ainda não foram pagos nem cancelados
+            COALESCE((SELECT SUM(ip.quantidade * p.preco_prato)
+                FROM item_pedido ip
+                JOIN prato p ON p.id_prato = ip.id_prato
+                JOIN pedido pe ON pe.id_pedido = ip.id_pedido
+                WHERE pe.status NOT IN ('pago', 'cancelado')), 0) AS a_receber,
+            COALESCE((SELECT SUM(valor) FROM despesa), 0) AS despesas,
+            -- Folha salarial mensal (custo recorrente com a equipe)
+            COALESCE((SELECT SUM(salario) FROM funcionario), 0) AS folha_salarial
     ");
-    $totals['lucro'] = (float)$totals['faturamento'] - (float)$totals['despesas'];
+
+    $faturamento = (float)$totals['faturamento'];
+    $despesas = (float)$totals['despesas'];
+    $folha = (float)$totals['folha_salarial'];
+
+    // Lucro operacional considera faturamento pago menos as despesas lançadas.
+    $totals['lucro'] = $faturamento - $despesas;
+    // Resultado líquido inclui também o custo da folha salarial.
+    $totals['lucro_liquido'] = $faturamento - $despesas - $folha;
+
     return $totals;
 }
 
@@ -383,6 +408,76 @@ function save_employee(array $input): array
     }
     execute_sql('INSERT INTO funcionario (nome_funcionario, cargo, telefone, data_contratacao, salario) VALUES (?, ?, ?, ?, ?)', $params);
     return fetch_one('SELECT * FROM funcionario WHERE id_funcionario = ?', [(int)db()->lastInsertId()]);
+}
+
+function list_expenses(): array
+{
+    return fetch_all('SELECT * FROM despesa ORDER BY data_despesa DESC, id_despesa DESC');
+}
+
+function save_expense(array $input): array
+{
+    $descricao = trim((string)($input['descricao'] ?? ''));
+    if ($descricao === '') {
+        throw new RuntimeException('Informe a descrição da despesa.');
+    }
+    if ((float)($input['valor'] ?? 0) <= 0) {
+        throw new RuntimeException('O valor da despesa deve ser maior que zero.');
+    }
+    $data = nullable($input['data_despesa'] ?? null) ?? date('Y-m-d');
+
+    if (!empty($input['id_despesa'])) {
+        execute_sql(
+            'UPDATE despesa SET descricao = ?, valor = ?, data_despesa = ? WHERE id_despesa = ?',
+            [$descricao, (float)$input['valor'], $data, (int)$input['id_despesa']]
+        );
+        return fetch_one('SELECT * FROM despesa WHERE id_despesa = ?', [(int)$input['id_despesa']]);
+    }
+    execute_sql(
+        'INSERT INTO despesa (descricao, valor, data_despesa) VALUES (?, ?, ?)',
+        [$descricao, (float)$input['valor'], $data]
+    );
+    return fetch_one('SELECT * FROM despesa WHERE id_despesa = ?', [(int)db()->lastInsertId()]);
+}
+
+function finance(?string $from, ?string $to): array
+{
+    $orderWhere = '';
+    $orderParams = [];
+    $expenseWhere = '';
+    $expenseParams = [];
+    if ($from && $to) {
+        $orderWhere = 'WHERE pe.status = ? AND pe.data_pedido BETWEEN ? AND ?';
+        $orderParams = ['pago', $from, $to];
+        $expenseWhere = 'WHERE data_despesa BETWEEN ? AND ?';
+        $expenseParams = [$from, $to];
+    } else {
+        $orderWhere = "WHERE pe.status = ?";
+        $orderParams = ['pago'];
+    }
+
+    return [
+        'resumo' => dashboard(),
+        // Recebimentos por forma de pagamento (somente pedidos pagos)
+        'por_forma_pagamento' => fetch_all("
+            SELECT COALESCE(pe.forma_pagamento, 'não informado') AS forma_pagamento,
+                   COUNT(DISTINCT pe.id_pedido) AS pedidos,
+                   COALESCE(SUM(ip.quantidade * pr.preco_prato), 0) AS total
+            FROM pedido pe
+            LEFT JOIN item_pedido ip ON ip.id_pedido = pe.id_pedido
+            LEFT JOIN prato pr ON pr.id_prato = ip.id_prato
+            $orderWhere
+            GROUP BY COALESCE(pe.forma_pagamento, 'não informado')
+            ORDER BY total DESC
+        ", $orderParams),
+        // Despesas lançadas no período
+        'despesas' => fetch_all("
+            SELECT id_despesa, descricao, valor, data_despesa
+            FROM despesa
+            $expenseWhere
+            ORDER BY data_despesa DESC, id_despesa DESC
+        ", $expenseParams),
+    ];
 }
 
 function reports(?string $from, ?string $to): array

@@ -1,26 +1,52 @@
 let adminState = {};
 
-document.querySelector('#refresh').addEventListener('click', loadAdmin);
-document.addEventListener('DOMContentLoaded', loadAdmin);
+// ==========================================
+// NAVEGAÇÃO POR ABAS (padrão do menu de funcionários)
+// ==========================================
+document.addEventListener('DOMContentLoaded', () => {
+    const tabs = document.querySelectorAll('.top-navbar .nav-links .tab');
+    const panels = document.querySelectorAll('.layout .panel');
+
+    tabs.forEach(tab => {
+        tab.addEventListener('click', (event) => {
+            event.preventDefault();
+
+            tabs.forEach(t => t.classList.remove('active'));
+            panels.forEach(p => p.classList.remove('active'));
+
+            tab.classList.add('active');
+
+            const targetPanel = document.getElementById(tab.getAttribute('data-target'));
+            if (targetPanel) targetPanel.classList.add('active');
+        });
+    });
+
+    const refreshBtn = document.querySelector('#refresh');
+    if (refreshBtn) refreshBtn.addEventListener('click', loadAdmin);
+
+    loadAdmin();
+});
 
 async function loadAdmin() {
     try {
-        const [dashboard, orders, dishes, tables, employees, clients, reports] = await Promise.all([
+        const [dashboard, orders, dishes, tables, employees, clients, finance, reports] = await Promise.all([
             api('dashboard'),
             api('orders'),
             api('dishes'),
             api('tables'),
             api('employees'),
             api('clients'),
+            api('finance'),
             api('reports')
         ]);
-        adminState = { dashboard, orders, dishes, tables, employees, clients, reports };
+        adminState = { dashboard, orders, dishes, tables, employees, clients, finance, expenses: finance.despesas, reports };
         renderDashboard();
         renderOrders();
         renderDishes();
         renderTables();
         renderEmployees();
         renderClients();
+        renderFinance();
         renderReports();
     } catch (error) {
         toast(error.message, 'error');
@@ -34,9 +60,10 @@ function renderDashboard() {
         ['Clientes cadastrados', d.total_clientes],
         ['Funcionários', d.total_funcionarios],
         ['Mesas', d.total_mesas],
-        ['Faturamento', money(d.faturamento)],
+        ['Faturamento (pago)', money(d.faturamento)],
+        ['A receber', money(d.a_receber)],
         ['Despesas', money(d.despesas)],
-        ['Lucro atual', money(d.lucro)]
+        ['Lucro operacional', money(d.lucro)]
     ].map(([label, value]) => `<article class="metric"><span>${label}</span><strong>${value}</strong></article>`).join('');
 }
 
@@ -278,6 +305,90 @@ async function historyClient(id) {
     try {
         const rows = await api('client_history', null, { id });
         alert(rows.map(row => `Pedido #${row.id_pedido} - ${row.data_pedido} - ${row.status} - ${money(row.total)}`).join('\n') || 'Cliente sem pedidos.');
+    } catch (error) {
+        toast(error.message, 'error');
+    }
+}
+
+// ==========================================
+// SEÇÃO: SUPERVISÃO DE DINHEIRO (FINANCEIRO)
+// ==========================================
+function renderFinance() {
+    const d = adminState.dashboard;
+    const expenses = adminState.expenses || [];
+    const totalDespesas = expenses.reduce((sum, e) => sum + Number(e.valor || 0), 0);
+
+    document.querySelector('#finance').innerHTML = `
+        <div class="section-title"><h3>Supervisão de dinheiro</h3></div>
+
+        <div class="metrics">
+            <article class="metric"><span>Faturamento (pago)</span><strong>${money(d.faturamento)}</strong></article>
+            <article class="metric"><span>A receber (em aberto)</span><strong>${money(d.a_receber)}</strong></article>
+            <article class="metric"><span>Despesas lançadas</span><strong>${money(d.despesas)}</strong></article>
+            <article class="metric"><span>Folha salarial (mensal)</span><strong>${money(d.folha_salarial)}</strong></article>
+            <article class="metric"><span>Lucro operacional</span><strong>${money(d.lucro)}</strong></article>
+            <article class="metric"><span>Lucro líquido (c/ folha)</span><strong>${money(d.lucro_liquido)}</strong></article>
+        </div>
+
+        <div class="section-title"><h3>Recebimentos por forma de pagamento</h3></div>
+        <table>
+            <thead><tr><th>Forma de pagamento</th><th>Pedidos pagos</th><th>Total recebido</th></tr></thead>
+            <tbody>${(adminState.finance?.por_forma_pagamento || []).map(p => `
+                <tr>
+                    <td>${escapeHtml(p.forma_pagamento)}</td>
+                    <td>${p.pedidos}</td>
+                    <td>${money(p.total)}</td>
+                </tr>`).join('') || '<tr><td colspan="3">Nenhum recebimento registrado.</td></tr>'}</tbody>
+        </table>
+
+        <div class="section-title"><h3>Lançar despesa</h3></div>
+        <form class="form-grid" onsubmit="saveExpense(event)">
+            <input type="hidden" name="id_despesa">
+            <label>Descrição<input name="descricao" required></label>
+            <label>Valor<input name="valor" type="number" step="0.01" min="0.01" required></label>
+            <label>Data<input name="data_despesa" type="date" required></label>
+            <button>Salvar despesa</button>
+        </form>
+
+        <div class="section-title"><h3>Despesas registradas</h3></div>
+        <table>
+            <thead><tr><th>Descrição</th><th>Valor</th><th>Data</th><th>Ações</th></tr></thead>
+            <tbody>${expenses.map(e => `
+                <tr>
+                    <td>${escapeHtml(e.descricao)}</td>
+                    <td>${money(e.valor)}</td>
+                    <td>${escapeHtml(e.data_despesa ?? '-')}</td>
+                    <td class="actions">
+                        <button class="ghost" onclick="editExpense(${e.id_despesa})">Editar</button>
+                        <button class="danger" onclick="deleteExpense(${e.id_despesa})">Remover</button>
+                    </td>
+                </tr>`).join('')}</tbody>
+            <tfoot><tr><th>Total</th><th>${money(totalDespesas)}</th><th colspan="2"></th></tr></tfoot>
+        </table>`;
+}
+
+async function saveExpense(event) {
+    event.preventDefault();
+    try {
+        await api('save_expense', formData(event.target));
+        event.target.reset();
+        toast('Despesa salva.');
+        await loadAdmin();
+    } catch (error) {
+        toast(error.message, 'error');
+    }
+}
+
+function editExpense(id) {
+    fillForm('#finance form', adminState.expenses.find(item => item.id_despesa == id));
+}
+
+async function deleteExpense(id) {
+    if (!confirm('Remover esta despesa?')) return;
+    try {
+        await api('delete_expense', { id_despesa: id });
+        toast('Despesa removida.');
+        await loadAdmin();
     } catch (error) {
         toast(error.message, 'error');
     }
